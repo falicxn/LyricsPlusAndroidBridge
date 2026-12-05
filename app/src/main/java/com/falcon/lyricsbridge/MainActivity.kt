@@ -1,7 +1,6 @@
 package com.falcon.lyricsbridge
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -147,7 +146,7 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun View.withTop(value: Int): View {
+    private fun <T : View> T.withTop(value: Int): T {
         val params = LinearLayout.LayoutParams(
             if (this.layoutParams?.width == dp(58)) dp(58) else LinearLayout.LayoutParams.MATCH_PARENT,
             if (this.layoutParams?.height == dp(58)) dp(58) else LinearLayout.LayoutParams.WRAP_CONTENT
