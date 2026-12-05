@@ -1,0 +1,97 @@
+package com.falcon.lyricsbridge
+
+import android.media.MediaMetadata
+import android.media.session.PlaybackState
+import android.service.notification.NotificationListenerService
+import android.content.ComponentName
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.OutputStreamWriter
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.ScheduledFuture
+
+class SpotifySessionListener : NotificationListenerService() {
+    private val executor = Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var connected = false
+    private var pollTask: ScheduledFuture<*>? = null
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = true
+        if (pollTask == null || pollTask?.isCancelled == true) {
+            pollTask = executor.scheduleAtFixedRate({ publishCurrentTrack() }, 0, 700, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        connected = false
+        pollTask?.cancel(false)
+        pollTask = null
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        connected = false
+        pollTask?.cancel(true)
+        executor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun publishCurrentTrack() {
+        if (!connected) return
+        try {
+            val manager = getSystemService(MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
+            val sessions = manager.getActiveSessions(ComponentName(this, SpotifySessionListener::class.java))
+            val controller = sessions.firstOrNull {
+                it.packageName == "com.spotify.music" &&
+                it.playbackState?.state == PlaybackState.STATE_PLAYING
+            } ?: sessions.firstOrNull { it.packageName == "com.spotify.music" }
+
+            if (controller == null) {
+                send(JSONObject().put("title", "").toString())
+                return
+            }
+
+            val metadata = controller.metadata
+            val state = controller.playbackState
+            val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+            val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+            val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+            val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val position = state?.position ?: 0L
+            val playing = state?.state == PlaybackState.STATE_PLAYING
+
+            val payload = JSONObject()
+                .put("title", title)
+                .put("artist", artist)
+                .put("album", album)
+                .put("durationMs", duration)
+                .put("positionMs", position)
+                .put("isPlaying", playing)
+            send(payload.toString())
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun send(json: String) {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL("http://127.0.0.1:8974/update").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 500
+                readTimeout = 500
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(json) }
+            connection.inputStream.close()
+        } catch (_: Exception) {
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}
