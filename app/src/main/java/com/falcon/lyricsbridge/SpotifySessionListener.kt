@@ -88,19 +88,28 @@ class SpotifySessionListener : NotificationListenerService() {
         }
     }
 
+    // LyricsPlus listens on 8974. Kangetsu's modified receiver listens on 8975.
+    // Each endpoint is attempted independently so one missing mod cannot block the other.
     private fun send(json: String) {
+        postTo("http://127.0.0.1:8974/update", json)
+        postTo("http://127.0.0.1:8975/update", json)
+    }
+
+    private fun postTo(endpoint: String, json: String) {
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL("http://127.0.0.1:8974/update").openConnection() as HttpURLConnection).apply {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 500
-                readTimeout = 500
+                connectTimeout = 300
+                readTimeout = 300
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
             OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(json) }
-            connection.inputStream.close()
+            val response = if (connection.responseCode < 400) connection.inputStream else connection.errorStream
+            response?.close()
         } catch (_: Exception) {
+            // Either mod may be absent; keep sending to the other endpoint.
         } finally {
             connection?.disconnect()
         }
