@@ -4,6 +4,7 @@ import android.media.MediaMetadata
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.content.ComponentName
+import android.os.SystemClock
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -21,7 +22,7 @@ class SpotifySessionListener : NotificationListenerService() {
         super.onListenerConnected()
         connected = true
         if (pollTask == null || pollTask?.isCancelled == true) {
-            pollTask = executor.scheduleAtFixedRate({ publishCurrentTrack() }, 0, 700, TimeUnit.MILLISECONDS)
+            pollTask = executor.scheduleAtFixedRate({ publishCurrentTrack() }, 0, 250, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -61,8 +62,18 @@ class SpotifySessionListener : NotificationListenerService() {
                 ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
             val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
             val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            val position = state?.position ?: 0L
+
+            val basePosition = state?.position ?: 0L
+            val elapsed = if (state != null && state.lastPositionUpdateTime > 0L) {
+                (SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
+            } else 0L
             val playing = state?.state == PlaybackState.STATE_PLAYING
+            val estimatedPosition = if (playing && state != null) {
+                basePosition + (elapsed * state.playbackSpeed).toLong()
+            } else {
+                basePosition
+            }
+            val position = if (duration > 0L) estimatedPosition.coerceIn(0L, duration) else estimatedPosition
 
             val payload = JSONObject()
                 .put("title", title)
